@@ -63,41 +63,13 @@ def probe(label, body, revision=True, version="v1beta"):
     return result
 
 def main():
-    minimal = {"model": MODEL, "store": False, "input": "Reply with OK only.",
-               "generation_config": {"max_output_tokens": 8192}}
-    first = probe("short-current", minimal)
-    selected = (True, "v1beta") if first.get("completed") else None
-    if selected is None:
-        time.sleep(5)
-        second = probe("short-without-revision", minimal, revision=False)
-        if second.get("completed"):
-            selected = (False, "v1beta")
-    if selected is None:
-        time.sleep(10)
-        third = probe("short-stable-v1", minimal, revision=False, version="v1")
-        if third.get("completed"):
-            selected = (False, "v1")
-    if selected is None:
-        time.sleep(20)
-        last = probe("short-current-retry", minimal)
-        if last.get("completed"):
-            selected = (True, "v1beta")
-    if selected:
-        revision, version = selected
-        small = {**minimal, "system_instruction": SYSTEM,
-                 "input": 'Review this JavaScript: function add(a, b) { return a + b; }'}
-        if probe("small-code", small, revision, version).get("completed"):
-            headers = {"Authorization": f"Bearer {TOKEN}", "Accept": "application/vnd.github+json",
-                       "User-Agent": "OpenTonton-review-diagnostic"}
-            data = collect_review(10, lambda path: request_json(
-                f"https://api.github.com/repos/HiroyovAltneuland/OpenTonton{path}", headers))
-            full = {**minimal, "system_instruction": SYSTEM,
-                    "input": json.dumps(data, ensure_ascii=False)}
-            probe("full-pr-10", full, revision, version)
+    time.sleep(30)
+    result = probe("official-minimal-no-generation-config",
+                   {"model": MODEL, "input": "Reply with OK only.", "store": False},
+                   revision=False)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
-        out.write("Gemini diagnostic results\n\n")
-        out.write("\n".join("- " + json.dumps(r) for r in results) + "\n")
-    if not selected:
+        out.write(json.dumps(result) + "\n")
+    if not result.get("completed"):
         raise SystemExit(1)
 
 if __name__ == "__main__":
