@@ -1,0 +1,25 @@
+name: Gemini API diagnostic
+on:
+  push:
+    branches: [diagnostics/gemini-api-20261205]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  diagnose:
+    if: github.ref == 'refs/heads/diagnostics/gemini-api-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check syntax and safeguards
+        run: |
+          python3 -m py_compile scripts/review/diagnose_gemini.py
+          python3 -m unittest discover -s scripts/review -p 'test_*.py'
+      - name: Diagnose Gemini requests
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/review/diagnose_gemini.py
