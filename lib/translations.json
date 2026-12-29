@@ -1,4 +1,8 @@
 {
+  "AIの回答案": "AI response draft",
+  "選択された日だけ回答案を反映します。内容を確認し、登録・保存するまでは変更されません。": "Apply the draft only to the specified dates. Nothing is saved until you review and register or save your response.",
+  "回答案を確認する": "Review response draft",
+  "AIの回答案が無効か、候補が変更されています。最新の候補を確認してください。": "The AI response draft is invalid or the candidate times have changed. Check the current candidates.",
   "チームのアイデアミーティング": "Team brainstorming meeting",
   "次の一歩を、みんなで考える時間に。\n参加できる時間帯を教えてください。": "Let's think about our next step together.\nTell us when you can join.",
   "通信できませんでした。": "Unable to connect. Please try again.",

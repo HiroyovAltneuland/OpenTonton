@@ -51,12 +51,13 @@ try {
  }
  const args={name:toolName,arguments:{eventUrl:base+'/?event='+id}};
  const beforeMcp=await database.prepare('SELECT * FROM events WHERE id=?').bind(id).first();
+ const beforeMembers=(await database.prepare('SELECT * FROM members WHERE event_id=?').bind(id).all()).results;
  const init=await mcp('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'integration',version:'1.0'}});
  assert.equal(init.status,200,JSON.stringify(init));assert.equal(init.data.result.serverInfo.name,'OpenTonton');
  const discovery=await mcp('server/discover',{},true);assert.equal(discovery.status,200,JSON.stringify(discovery));assert(discovery.data.result);
  for(const modern of [false,true]){
    const listed=await mcp('tools/list',{},modern);
-   assert.equal(listed.status,200,JSON.stringify(listed));assert.deepEqual(listed.data.result.tools.map(t=>t.name),[toolName]);
+   assert.equal(listed.status,200,JSON.stringify(listed));assert.deepEqual(listed.data.result.tools.map(t=>t.name),[toolName,'prepare_event_answer']);
    assert.equal(listed.data.result.tools[0].annotations.readOnlyHint,true);
    const found=await mcp('tools/call',args,modern);
    assert.equal(found.status,200,JSON.stringify(found));assert.equal(found.cache,'no-store');assert.equal(found.cookie,null);
@@ -69,10 +70,20 @@ try {
    assert.equal(missing.data.result.isError,true);
    const external=await mcp('tools/call',{name:toolName,arguments:{eventUrl:'https://evil.example/?event='+id}},modern);
    assert.equal(external.data.result.isError,true);
+   const proposal={eventUrl:base+'/?event='+id,revision:result.revision,availability:[{date:day,slots:[18,21]}]};
+   const draft=await mcp('tools/call',{name:'prepare_event_answer',arguments:proposal},modern);
+   assert.equal(draft.status,200,JSON.stringify(draft));assert.equal(draft.data.result.structuredContent?.saved,false,JSON.stringify(draft));
+   const link=new URL(draft.data.result.structuredContent.confirmationUrl);
+   assert.equal(link.origin,base);assert.equal(link.searchParams.get('event'),id);
+   assert.match(link.hash,/^#ot-draft=1\./);assert.equal(draft.cookie,null);
+   for(const bad of [{...proposal,revision:result.revision+1},{...proposal,availability:[{date:day,slots:[47]}]},{...proposal,availability:[{date:day,slots:[18,18]}]}]){
+     const rejected=await mcp('tools/call',{name:'prepare_event_answer',arguments:bad},modern);assert.equal(rejected.data.result.isError,true,JSON.stringify(rejected));
+   }
    const write=await mcp('tools/call',{name:'submit_answer',arguments:{}},modern);
    assert(write.data.error||write.data.result?.isError);
  }
  assert.deepEqual(await database.prepare('SELECT * FROM events WHERE id=?').bind(id).first(),beforeMcp);
+ assert.deepEqual((await database.prepare('SELECT * FROM members WHERE event_id=?').bind(id).all()).results,beforeMembers);
  assert.equal((await mcp('tools/list',{},false,{Origin:'https://evil.example'})).status,403);
  assert.equal((await mf.dispatchFetch(base+'/mcp')).status,405);
  const large=await mf.dispatchFetch(base+'/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:' '.repeat(64001)});

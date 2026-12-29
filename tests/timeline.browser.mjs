@@ -1,3 +1,4 @@
+import { encodeAnswerDraft } from '../lib/mcp-answer-draft.ts';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -162,6 +163,39 @@ try {
     await page.unrouteAll({ behavior: 'wait' });
     console.log(`Answer editor edge case passed: ${label}`);
   }
+
+  // A link is a draft, never an authenticated write. Existing omitted dates survive.
+  const draftId='a'.repeat(32);
+  const draftEvent={id:draftId,title:'Draft test',description:'',dates:[{date:day,slots:[18,19]},{date:nextDay,slots:[28]}],duration:60,timeZone:'Asia/Tokyo',status:'open',createdAt:Date.now(),expiresAt:Date.parse('2030-01-03'),confirmed:null,revision:2};
+  const current={id:'guest',nickname:'Guest',role:'participant',availability:{[day]:[18],[nextDay]:[28]},version:1};
+  let writes=0;
+  await page.route('**/api/events/'+draftId,route=>route.fulfill({json:{event:draftEvent,members:[current],me:current}}));
+  await page.route('**/api/events/'+draftId+'/answer',async route=>{
+    writes++;
+    assert.equal(route.request().method(),'PATCH');
+    assert.deepEqual(route.request().postDataJSON().availability,{[day]:[19],[nextDay]:[28]});
+    current.availability=route.request().postDataJSON().availability;
+    await route.fulfill({json:{}});
+  });
+  const draftLink=rev=>url+'?event='+draftId+encodeAnswerDraft({eventId:draftId,revision:rev,availability:{[day]:[19]}});
+  await page.goto(draftLink(1));
+  await page.getByRole('button',{name:'回答案を確認する'}).click();
+  await page.getByText('AIの回答案が無効か、候補が変更されています。最新の候補を確認してください。').waitFor();
+  assert.equal(writes,0);
+  await page.goto(draftLink(2));
+  const review=page.getByRole('button',{name:'回答案を確認する'});
+  await review.waitFor();
+  assert.equal(new URL(page.url()).hash,'');
+  assert.equal(writes,0);
+  await review.click();
+  assert.equal(await page.locator(`[data-date="${day}"][data-selection-slot="19"][aria-pressed="true"]`).count(),1);
+  assert.equal(await page.locator(`[data-date="${nextDay}"][data-selection-slot="28"][aria-pressed="true"]`).count(),1);
+  assert.equal(writes,0);
+  await page.getByRole('button',{name:'回答を保存',exact:true}).click();
+  await page.getByText('回答を保存しました',{exact:true}).waitFor();
+  assert.equal(writes,1);
+  await page.unrouteAll({behavior:'wait'});
+  console.log('MCP draft: stale rejected, no automatic write, omitted dates preserved, explicit save passed');
 
 } finally {
   try {
