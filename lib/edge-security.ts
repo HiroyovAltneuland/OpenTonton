@@ -27,7 +27,10 @@ export async function admitApiRequest(request:Request,env:Cloudflare.Env):Promis
     if(!request.headers.get('content-type')?.includes('application/json'))return error('JSON形式で送信してください。',415);
     if(Number(request.headers.get('content-length')||0)>64000)return error('入力内容が大きすぎます。',413);
   }
-  const read=method==='GET';
+  return admitRateLimit(request,env,method==='GET',path==='/api/events'&&method==='POST');
+}
+// MCP POSTs are read-only; share the existing read budget with the public API.
+export async function admitRateLimit(request:Request,env:Cloudflare.Env,read:boolean,create=false):Promise<Response|null>{
   const perAddress=read?env.API_READ_LIMIT:env.API_WRITE_LIMIT;
   const global=read?env.GLOBAL_READ_LIMIT:env.GLOBAL_WRITE_LIMIT;
   if(!perAddress||!global||!env.CREATE_LIMIT)return error('アクセス保護の設定を確認しています。時間をおいてお試しください。',503,60);
@@ -36,7 +39,7 @@ export async function admitApiRequest(request:Request,env:Cloudflare.Env):Promis
   const key=Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
   const retry=Math.max(1,Math.ceil((60000-Date.now()%60000)/1000));
   if(!(await perAddress.limit({key})).success)return error('アクセスが集中しています。少し時間をおいてお試しください。',429,retry);
-  if(path==='/api/events'&&method==='POST'&&!(await env.CREATE_LIMIT.limit({key})).success)return error('作成リクエストが1分間の上限（10回）に達しました。少し時間をおいてお試しください。',429,retry);
+  if(create&&!(await env.CREATE_LIMIT.limit({key})).success)return error('作成リクエストが1分間の上限（10回）に達しました。少し時間をおいてお試しください。',429,retry);
   if(!(await global.limit({key:read?'all-read':'all-write'})).success)return error('サービスへのアクセスが集中しています。少し時間をおいてお試しください。',429,retry);
   return null;
 }
