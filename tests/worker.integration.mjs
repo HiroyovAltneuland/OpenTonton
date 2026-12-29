@@ -34,6 +34,50 @@ try {
  const day=new Date(Date.now()+9*3600000+86400000).toISOString().slice(0,10);
  const payload={title:'Test-only event',description:'Synthetic test content',nickname:'test-owner',password:'test-only-opentonton-5829',duration:60,dates:[{date:day,slots:[18,19,20,21]}],agreed:true};
  const created=await call('','POST',payload);assert.equal(created.status,201,JSON.stringify(created));const id=created.data.id;ownerCookie=created.cookie;assert(created.data.recovery);console.log('PASS create event with hashed password');
+ // Read-only MCP uses the same real Worker and D1 fixture, with no session.
+ const toolName='get_event_candidates';
+ async function mcp(method,params={},modern=false,extraHeaders={}){
+   const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream',...extraHeaders};
+   if(modern){
+     headers['Mcp-Method']=method;
+     headers['MCP-Protocol-Version']='2026-07-28';
+     if(method==='tools/call')headers['Mcp-Name']=params.name;
+     params={...params,_meta:{'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelcontextprotocol/clientCapabilities':{}}};
+   }
+   const r=await mf.dispatchFetch(base+'/mcp',{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+   const body=await r.text();
+   const jsonText=r.headers.get('content-type')?.includes('text/event-stream')?body.split('\n').find(line=>line.startsWith('data: '))?.slice(6):body;
+   return {status:r.status,data:jsonText?JSON.parse(jsonText):null,cache:r.headers.get('cache-control'),cookie:r.headers.get('set-cookie')};
+ }
+ const args={name:toolName,arguments:{eventUrl:base+'/?event='+id}};
+ const beforeMcp=await database.prepare('SELECT * FROM events WHERE id=?').bind(id).first();
+ const init=await mcp('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'integration',version:'1.0'}});
+ assert.equal(init.status,200,JSON.stringify(init));assert.equal(init.data.result.serverInfo.name,'OpenTonton');
+ const discovery=await mcp('server/discover',{},true);assert.equal(discovery.status,200,JSON.stringify(discovery));assert(discovery.data.result);
+ for(const modern of [false,true]){
+   const listed=await mcp('tools/list',{},modern);
+   assert.equal(listed.status,200,JSON.stringify(listed));assert.deepEqual(listed.data.result.tools.map(t=>t.name),[toolName]);
+   assert.equal(listed.data.result.tools[0].annotations.readOnlyHint,true);
+   const found=await mcp('tools/call',args,modern);
+   assert.equal(found.status,200,JSON.stringify(found));assert.equal(found.cache,'no-store');assert.equal(found.cookie,null);
+   const result=found.data.result.structuredContent;
+   assert.equal(result.durationMinutes,60);
+   assert.deepEqual(result.candidateDays[0].windows.map(w=>[w.startSlot,w.endSlotExclusive]),[[18,22]]);
+   assert(!JSON.stringify(found).includes(payload.title));assert(!JSON.stringify(found).includes(payload.nickname));
+   assert(!JSON.stringify(found).includes(payload.password));
+   const missing=await mcp('tools/call',{name:toolName,arguments:{eventUrl:base+'/?event='+'0'.repeat(32)}},modern);
+   assert.equal(missing.data.result.isError,true);
+   const external=await mcp('tools/call',{name:toolName,arguments:{eventUrl:'https://evil.example/?event='+id}},modern);
+   assert.equal(external.data.result.isError,true);
+   const write=await mcp('tools/call',{name:'submit_answer',arguments:{}},modern);
+   assert(write.data.error||write.data.result?.isError);
+ }
+ assert.deepEqual(await database.prepare('SELECT * FROM events WHERE id=?').bind(id).first(),beforeMcp);
+ assert.equal((await mcp('tools/list',{},false,{Origin:'https://evil.example'})).status,403);
+ assert.equal((await mf.dispatchFetch(base+'/mcp')).status,405);
+ const large=await mf.dispatchFetch(base+'/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:' '.repeat(64001)});
+ assert.equal(large.status,413);
+ console.log('PASS legacy and current MCP candidate reads, privacy, origin, body limit and no writes');
  const sentProof=preparedBodies.at(-1).password;
  assert.equal(sentProof.scheme,PASSWORD_SCHEME);
  assert.equal(sentProof.verifier,pbkdf2Sync(payload.password,`OpenTonton credential v1:${sentProof.salt}`,600000,32,'sha256').toString('hex'));
@@ -81,6 +125,8 @@ try {
  console.log('PASS recovered passwords verify, old passwords fail, legacy recovery upgrades without server PBKDF2');
  // Force expiry only in this isolated test database.
  await database.prepare('UPDATE events SET expires_at=? WHERE id=?').bind(Date.now()-1000,id).run();
+ const expiredMcp=await mcp('tools/call',args,true);assert.equal(expiredMcp.data.result.isError,true);
+ assert(await database.prepare('SELECT id FROM events WHERE id=?').bind(id).first()); // MCP read never runs cleanup
  const expired=await call('/'+id);assert([404,410].includes(expired.status));assert.equal((await database.prepare('SELECT COUNT(*) AS n FROM members WHERE event_id=?').bind(id).first()).n,0);assert.equal((await database.prepare('SELECT COUNT(*) AS n FROM sessions').first()).n,0);console.log('PASS expiry blocks reads and cascades removal of answers and credentials');
  const raw=await database.prepare('SELECT COUNT(*) AS n FROM events').first();assert.equal(raw.n,0);
  // Leave enough of the fixed minute window for the burst and concurrency checks.

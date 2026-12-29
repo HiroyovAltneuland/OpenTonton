@@ -10,6 +10,10 @@ const worker = {
   async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
     const nonce=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
     const policy=securityPolicy(nonce);
+    if(new URL(request.url).pathname==='/mcp'){
+      const {handleMcp}=await import('../lib/mcp');
+      return secureResponse(await handleMcp(request,env),policy);
+    }
     const denied=await admitApiRequest(request,env);
     if(denied)return secureResponse(denied,policy);
     const headers=new Headers(request.headers);
