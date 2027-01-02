@@ -20,6 +20,20 @@
 - 期限後はAPIで利用を拒否。毎時のWorker scheduledハンドラーと書込時の清掃で期限切れデータを削除
 - サンプル回答はブラウザー内の一時状態で、サーバーには送信・保存しない
 
+## AIで回答案を作る（ベータ版） / Draft with AI (beta)
+
+1. リモートMCP対応のAIに `https://opentonton.altneuland.workers.dev/mcp` を追加し、同じAIにカレンダーの参照を許可します。自己運用時は自分の公開URLの /mcp を指定します。
+2. 受付中の実イベントを参加者として開き、「AIで回答案を作る」から依頼文をコピーしてAIへ貼り付けます。サンプルや主催者の管理画面では利用できません。
+3. AIが返すリンクで「回答案を確認する」を選び、日時・タイムゾーン・参加不可の日を確認して、本人が登録・保存します。既存回答の編集では回答案にない日は以前の回答を維持します。
+
+参加用URLを知る人はニックネームや回答を閲覧できます。共有が許されるAIだけを使用し、データの扱いを確認してください。回答案リンクには選択内容が含まれます。パスワードや復旧コードはAIに渡さないでください。
+
+Connect your calendar and the remote MCP endpoint above to a compatible AI app. On an open event as a participant, choose **Draft with AI**, copy the prompt and paste it into your AI app. Open the returned link, choose **Review response draft**, check the times and save manually. Omitted days retain existing answers when editing.
+
+Anyone with the event link can view nicknames and answers. Share only with an authorized AI service after reviewing its data policy. Keep draft links private as they contain selections. Never provide passwords or recovery codes.
+
+OpenTonton does not access calendars directly. `get_event_candidates` returns candidate times and event metadata, excluding participant answers. `prepare_event_answer` accepts candidate selections and returns a review link without saving. Send no calendar details.
+
 ## 日付・時間の選び方
 
 1. 作成画面は「イベント情報 → 候補日・時間 → オーナーの認証情報」の順に入力する。カレンダーで候補日を選び、外すときは同じ日付をもう一度押す。
